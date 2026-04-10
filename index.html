@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Path-Note POC</title>
+    <style>
+        body { margin: 0; font-family: sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #1a1a1a; color: white; }
+        #output { flex: 1; padding: 20px; font-size: 24px; word-wrap: break-word; background: #222; border-bottom: 2px solid #444; overflow-y: auto; }
+        #debug { padding: 10px; font-family: monospace; font-size: 14px; color: #888; background: #111; }
+        #input-container { flex: 2; display: flex; touch-action: none; }
+        .zone { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: bold; border: 1px solid #333; user-select: none; }
+        #left-zone { background: #2a2a3a; }
+        #right-zone { background: #3a2a2a; }
+        .active { background: #444 !important; opacity: 0.8; }
+    </style>
+</head>
+<body>
+
+<div id="output">Start typing...</div>
+<div id="debug">Sequence: [None] | Hand: [None]</div>
+
+<div id="input-container">
+    <div id="left-zone" class="zone">LEFT</div>
+    <div id="right-zone" class="zone">RIGHT</div>
+</div>
+
+<script>
+    const output = document.getElementById('output');
+    const debug = document.getElementById('debug');
+    
+    // The Map: T = Tap, D = Drag
+    const alphabet = {
+        "T": "E", "D": "T", "TT": "A", "TD": "O", "DT": "I", "DD": "N",
+        "TTT": "S", "TTD": "R", "TDT": "H", "TDD": "L", "DTT": "D", "DTD": "U",
+        "DDT": "C", "DDD": "M", "TTTT": " ", "DDDD": " [BACKSPACE] ", 
+        "TTTD": ".", "TTDD": ",", "DDTT": "\n"
+    };
+
+    let currentSequence = "";
+    let activeHand = null; // 'left' or 'right'
+    let touchStartY = 0;
+
+    function commitLetter() {
+        if (currentSequence === "") return;
+        
+        let result = alphabet[currentSequence] || "?";
+        
+        if (result === " [BACKSPACE] ") {
+            output.innerText = output.innerText.slice(0, -1);
+        } else {
+            if (output.innerText === "Start typing...") output.innerText = "";
+            output.innerText += result;
+        }
+        
+        currentSequence = "";
+    }
+
+    function handleInput(hand, type) {
+        // HAND-SWITCH LOGIC
+        if (activeHand !== null && activeHand !== hand) {
+            commitLetter();
+        }
+        
+        activeHand = hand;
+        currentSequence += type;
+        
+        debug.innerText = `Sequence: ${currentSequence} | Hand: ${hand.toUpperCase()}`;
+        // Haptic feedback for phone
+        if (navigator.vibrate) navigator.vibrate(type === "T" ? 10 : 30);
+    }
+
+    // --- MOUSE / TOUCH EVENTS ---
+    function setupZone(elementId, handName) {
+        const el = document.getElementById(elementId);
+        
+        el.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            touchStartY = e.touches[0].clientY;
+            el.classList.add('active');
+        });
+
+        el.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            el.classList.remove('active');
+            let touchEndY = e.changedTouches[0].clientY;
+            let diff = Math.abs(touchEndY - touchStartY);
+            
+            // If moved more than 30px, it's a drag
+            handleInput(handName, diff > 30 ? "D" : "T");
+        });
+    }
+
+    setupZone('left-zone', 'left');
+    setupZone('right-zone', 'right');
+
+    // --- KEYBOARD SUPPORT (FOR PC TESTING) ---
+    // F=Left Tap, D=Left Drag, J=Right Tap, K=Right Drag
+    window.addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        const key = e.key.toLowerCase();
+        if (key === 'f') handleInput('left', 'T');
+        if (key === 'd') handleInput('left', 'D');
+        if (key === 'j') handleInput('right', 'T');
+        if (key === 'k') handleInput('right', 'D');
+        // Space to force commit last letter
+        if (key === ' ') commitLetter();
+    });
+</script>
+</body>
+</html>
