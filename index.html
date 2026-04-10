@@ -31,30 +31,67 @@
     
     // The Map: T = Tap, D = Drag
     const alphabet = {
-        "T": "E", "D": "T", "TT": "A", "TD": "O", "DT": "I", "DD": "N",
-        "TTT": "S", "TTD": "R", "TDT": "H", "TDD": "L", "DTT": "D", "DTD": "U",
-        "DDT": "C", "DDD": "M", "TTTT": " ", "DDDD": " [BACKSPACE] ", 
-        "TTTD": ".", "TTDD": ",", "DDTT": "\n"
+        // Level 1 & 2 (Most Common)
+        "T": "e", "D": "t", "TT": "a", "TD": "o", "DT": "i", "DD": "n",
+        
+        // Level 3 (Common Consonants)
+        "TTT": "s", "TTD": "r", "TDT": "h", "TDD": "l", 
+        "DTT": "d", "DTD": "u", "DDT": "c", "DDD": "m",
+        
+        // Level 4 (Full English Set)
+        "TTTD": "f", "TTDT": "g", "TTDD": "y", "TDT T": "p", // Note: Remove space in "TDT T"
+        "TDTT": "p", "TDTD": "b", "TDDD": "v", "DTTT": "k",
+        "DTTD": "w", "DTDT": "x", "DTDD": "j", "DDTT": "q",
+        "DDTD": "z",
+
+        // Level 5 (Special & Punctuation)
+        "TTTT": " ",            // Space
+        "DDDD": "BACKSPACE",    // Backspace logic
+        "TTTTT": ".",           // Period
+        "DDDDD": "?",           // Question Mark
+        "TTTDD": ",",           // Comma
+        "DDDTT": "\n",          // Enter/New Line
+        
+        // Romanian Prefix Toggle
+        "TDTDT": "SHIFT_ROMANIAN" 
     };
 
     let currentSequence = "";
     let activeHand = null; // 'left' or 'right'
     let touchStartY = 0;
 
+    let romanianShift = false;
+
     function commitLetter() {
         if (currentSequence === "") return;
         
         let result = alphabet[currentSequence] || "?";
         
-        if (result === " [BACKSPACE] ") {
+        // Handle the Romanian Shift Toggle
+        if (result === "SHIFT_ROMANIAN") {
+            romanianShift = true;
+            currentSequence = "";
+            debug.innerText = "ROMANIAN SHIFT ACTIVE";
+            return;
+        }
+
+        if (result === "BACKSPACE") {
             output.innerText = output.innerText.slice(0, -1);
         } else {
+            // Apply Romanian logic if shift is active
+            if (romanianShift) {
+                const romanianMap = { 'a': 'ă', 'i': 'î', 's': 'ș', 't': 'ț', 'o': 'â' };
+                result = romanianMap[result] || result;
+                romanianShift = false; // Reset after one use
+            }
+            
             if (output.innerText === "Start typing...") output.innerText = "";
             output.innerText += result;
         }
         
         currentSequence = "";
     }
+
 
     function handleInput(hand, type) {
         // HAND-SWITCH LOGIC
