@@ -3,146 +3,607 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Path-Note POC</title>
+    <title>Path-Note POC (RO+EN)</title>
     <style>
-        body { margin: 0; font-family: sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #1a1a1a; color: white; }
-        #output { flex: 1; padding: 20px; font-size: 24px; word-wrap: break-word; background: #222; border-bottom: 2px solid #444; overflow-y: auto; }
-        #debug { padding: 10px; font-family: monospace; font-size: 14px; color: #888; background: #111; }
+        :root {
+            --bg: #1a1a1a;
+            --panel: #222;
+            --border: #444;
+            --accent: #6aa1ff;
+            --ok: #3ecf4a;
+            --err: #e05353;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; font-family: sans-serif; height: 100vh;
+            display: flex; flex-direction: column; overflow: hidden;
+            background: var(--bg); color: white;
+        }
+
+        /* Top toolbar */
+        #toolbar {
+            display: flex; gap: 6px; padding: 8px; background: #151515;
+            border-bottom: 1px solid var(--border); flex-wrap: wrap;
+        }
+        #toolbar button {
+            background: #2c2c2c; color: white; border: 1px solid #444;
+            border-radius: 6px; padding: 6px 10px; font-size: 13px;
+            cursor: pointer;
+        }
+        #toolbar button:active { background: #3a3a3a; }
+        #toolbar .spacer { flex: 1; }
+
+        #output {
+            flex: 1; padding: 20px; font-size: 24px; word-wrap: break-word;
+            background: #222; border-bottom: 2px solid var(--border);
+            overflow-y: auto; white-space: pre-wrap;
+            transition: box-shadow 0.15s ease;
+        }
+        #output.placeholder { color: #666; }
+        #output.flash-ok { box-shadow: inset 0 0 0 3px var(--ok); }
+        #output.flash-err { box-shadow: inset 0 0 0 3px var(--err); }
+
+        #debug {
+            padding: 8px 10px; font-family: monospace; font-size: 13px;
+            color: #ccc; background: #111; line-height: 1.5;
+        }
+        #modifier-banner {
+            padding: 4px 10px; font-family: monospace; font-size: 12px;
+            background: #2a1f00; color: #ffd166; display: none;
+        }
+        #modifier-banner.show { display: block; }
+
         #input-container { flex: 2; display: flex; touch-action: none; }
-        .zone { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: bold; border: 1px solid #333; user-select: none; }
+        .zone {
+            flex: 1; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; font-size: 40px; font-weight: bold;
+            border: 1px solid #333; user-select: none; gap: 4px;
+        }
+        .zone .preview { font-size: 16px; font-weight: normal; opacity: 0.8; font-family: monospace; }
         #left-zone { background: #2a2a3a; }
         #right-zone { background: #3a2a2a; }
         .active { background: #444 !important; opacity: 0.8; }
+
+        /* Modals */
+        .overlay {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+            align-items: center; justify-content: center; z-index: 10;
+        }
+        .overlay.show { display: flex; }
+        .modal {
+            background: #202020; border: 1px solid var(--border); border-radius: 10px;
+            padding: 20px; max-width: 90vw; max-height: 80vh; overflow-y: auto;
+            width: 420px;
+        }
+        .modal h2 { margin-top: 0; font-size: 18px; }
+        .modal .close-btn {
+            float: right; background: none; border: none; color: #aaa;
+            font-size: 18px; cursor: pointer;
+        }
+        .legend-group { margin-bottom: 14px; }
+        .legend-group h3 { font-size: 13px; color: #888; margin: 0 0 6px; text-transform: uppercase; }
+        .legend-row {
+            display: flex; justify-content: space-between; font-family: monospace;
+            font-size: 14px; padding: 3px 0; border-bottom: 1px solid #2a2a2a;
+        }
+        .settings-row {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 14px; font-size: 14px; gap: 10px;
+        }
+        .settings-row input[type="range"] { flex: 1; }
+        .settings-row span.val { width: 46px; text-align: right; font-family: monospace; font-size: 12px; color: #aaa; }
+
+        #toast {
+            position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+            background: #2c2c2c; border: 1px solid var(--border); border-radius: 6px;
+            padding: 8px 16px; font-size: 13px; opacity: 0; pointer-events: none;
+            transition: opacity 0.25s ease; z-index: 20;
+        }
+        #toast.show { opacity: 1; }
     </style>
 </head>
 <body>
 
-<div id="output">Start typing...</div>
-<div id="debug">Sequence: [None] | Hand: [None]</div>
-
-<div id="input-container">
-    <div id="left-zone" class="zone">LEFT</div>
-    <div id="right-zone" class="zone">RIGHT</div>
+<div id="toolbar">
+    <button id="btn-legend">☰ Legend</button>
+    <button id="btn-settings">⚙ Settings</button>
+    <button id="btn-undo">↶ Undo</button>
+    <button id="btn-copy">⧉ Copy</button>
+    <div class="spacer"></div>
+    <button id="btn-clear">🗑 Clear</button>
 </div>
 
-<script>
-    const output = document.getElementById('output');
-    const debug = document.getElementById('debug');
-    
-    // The Map: T = Tap, D = Drag
-    const alphabet = {
-        // Level 1 & 2 (Most Common)
-        "T": "e", "D": "t", "TT": "a", "TD": "o", "DT": "i", "DD": "n",
-        
-        // Level 3 (Common Consonants)
-        "TTT": "s", "TTD": "r", "TDT": "h", "TDD": "l", 
-        "DTT": "d", "DTD": "u", "DDT": "c", "DDD": "m",
-        
-        // Level 4 (Full English Set)
-        "TTTD": "f", "TTDT": "g", "TTDD": "y", "TDT T": "p", // Note: Remove space in "TDT T"
-        "TDTT": "p", "TDTD": "b", "TDDD": "v", "DTTT": "k",
-        "DTTD": "w", "DTDT": "x", "DTDD": "j", "DDTT": "q",
-        "DDTD": "z",
+<div id="output">Start typing...</div>
+<div id="modifier-banner"></div>
+<div id="debug">Seq: – | Hand: – | Preview: –</div>
 
-        // Level 5 (Special & Punctuation)
-        "TTTT": " ",            // Space
-        "DDDD": "BACKSPACE",    // Backspace logic
-        "TTTTT": ".",           // Period
-        "DDDDD": "?",           // Question Mark
-        "TTTDD": ",",           // Comma
-        "DDDTT": "\n",          // Enter/New Line
-        
-        // Romanian Prefix Toggle
-        "TDTDT": "SHIFT_ROMANIAN" 
+<div id="input-container">
+    <div id="left-zone" class="zone">
+        <div>LEFT</div>
+        <div class="preview" id="left-preview"></div>
+    </div>
+    <div id="right-zone" class="zone">
+        <div>RIGHT</div>
+        <div class="preview" id="right-preview"></div>
+    </div>
+</div>
+
+<!-- Legend Modal -->
+<div class="overlay" id="legend-overlay">
+    <div class="modal">
+        <button class="close-btn" data-close="legend-overlay">✕</button>
+        <h2>Sequence Legend</h2>
+        <div id="legend-body"></div>
+    </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="overlay" id="settings-overlay">
+    <div class="modal">
+        <button class="close-btn" data-close="settings-overlay">✕</button>
+        <h2>Settings</h2>
+        <div class="settings-row">
+            <label for="setting-vibrate">Haptic feedback</label>
+            <input type="checkbox" id="setting-vibrate">
+        </div>
+        <div class="settings-row">
+            <label for="setting-threshold">Drag threshold (px)</label>
+            <input type="range" id="setting-threshold" min="10" max="80" step="5">
+            <span class="val" id="setting-threshold-val"></span>
+        </div>
+        <div class="settings-row">
+            <label for="setting-timeout">Auto-commit delay (ms)</label>
+            <input type="range" id="setting-timeout" min="300" max="1500" step="50">
+            <span class="val" id="setting-timeout-val"></span>
+        </div>
+    </div>
+</div>
+
+<!-- Clear Confirmation Modal -->
+<div class="overlay" id="clear-overlay">
+    <div class="modal">
+        <button class="close-btn" data-close="clear-overlay">✕</button>
+        <h2>Clear all text?</h2>
+        <p style="color:#ccc; font-size:14px; margin: 4px 0 0;">This can be undone with the Undo button afterward.</p>
+        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:20px;">
+            <button id="clear-cancel-btn" data-close="clear-overlay"
+                style="background:#2c2c2c; color:#fff; border:1px solid #444; border-radius:6px; padding:8px 14px; font-size:13px; cursor:pointer;">
+                Cancel
+            </button>
+            <button id="clear-confirm-btn"
+                style="background:#e05353; color:#fff; border:1px solid #e05353; border-radius:6px; padding:8px 14px; font-size:13px; cursor:pointer;">
+                Clear
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+    // ---------- Constants ----------
+    const STORAGE_KEY_CONTENT = "pathnote-content";
+    const STORAGE_KEY_SETTINGS = "pathnote-settings";
+    const UNDO_LIMIT = 50;
+    const FLASH_DURATION_MS = 180;
+    const TOAST_DURATION_MS = 1400;
+
+    // The Map: T = Tap, D = Drag
+    // Single merged Latin tree covering Romanian + English (31 symbols: 26
+    // English letters + the 5 Romanian diacritics ă â î ș ț). Frequency
+    // order is a blend of Romanian and English letter frequency for the
+    // 22 letters they share, so switching between "Romanian only",
+    // "English only", or "both" never renumbers a sequence someone already
+    // learned — it only reveals or hides tail characters.
+    const alphabet = {
+        // Level 1 (1 gesture) - most frequent in both languages
+        "T": "e", "D": "a",
+
+        // Level 2 (2 gestures)
+        "TT": "i", "TD": "t", "DT": "r", "DD": "n",
+
+        // Level 3 (3 gestures)
+        "TTT": "o", "TTD": "s", "TDT": "l", "TDD": "u",
+        "DTT": "d", "DTD": "c", "DDT": "h", "DDD": "m",
+
+        // Level 4 (4 gestures) - shared tail letters + Romanian diacritics
+        // + the English letters Romanian rarely uses (k, w, y). Exactly
+        // fills all 16 possible 4-gesture combinations.
+        "TTTT": "ă", "TTTD": "p", "TTDT": "g", "TTDD": "v",
+        "TDTT": "f", "TDTD": "b", "TDDT": "î", "TDDD": "ț",
+        "DTTT": "ș", "DTTD": "z", "DTDT": "w", "DTDD": "j",
+        "DDTT": "â", "DDTD": "k", "DDDT": "x", "DDDD": "y",
+
+        // Level 5 (5 gestures) - rarest letter, punctuation, backspace,
+        // newline, and the capitalization toggle. No Romanian-shift
+        // toggle needed anymore: diacritics are direct-access above.
+        "TTTTT": " ",            // Space
+        "DDDDD": "BACKSPACE",    // Backspace
+        "TTTTD": ".",            // Period
+        "DDDDT": "?",            // Question mark
+        "TTDDD": ",",            // Comma
+        "DDTTT": "\n",           // Enter / New line
+        "TDTDT": "SHIFT_CAPS",   // Toggle: off -> one-shot -> sticky -> off
+        "DTDTD": "q"             // Rarest letter in both languages
     };
 
+    const MAX_KEY_LENGTH = Math.max(...Object.keys(alphabet).map(k => k.length));
+
+    const LABELS = {
+        " ": "Space", "\n": "Enter / New line", "BACKSPACE": "⌫ Backspace",
+        ".": "Period", "?": "Question mark", ",": "Comma",
+        "SHIFT_CAPS": "Toggle capital letter"
+    };
+
+    // ---------- State ----------
     let currentSequence = "";
-    let activeHand = null; // 'left' or 'right'
+    let activeHand = null;
     let touchStartY = 0;
+    let commitTimer = null;
+    let undoStack = [];
+    let outputText = "";
+    let toastTimer = null;
 
-    let romanianShift = false;
+    let modifiers = { caps: "off" }; // off | oneshot | sticky
 
-    function commitLetter() {
-        if (currentSequence === "") return;
-        
-        let result = alphabet[currentSequence] || "?";
-        
-        // Handle the Romanian Shift Toggle
-        if (result === "SHIFT_ROMANIAN") {
-            romanianShift = true;
-            currentSequence = "";
-            debug.innerText = "ROMANIAN SHIFT ACTIVE";
+    let settings = { vibrate: true, dragThreshold: 30, commitTimeout: 700 };
+
+    // ---------- Elements ----------
+    const output = document.getElementById('output');
+    const debug = document.getElementById('debug');
+    const modifierBanner = document.getElementById('modifier-banner');
+    const leftPreview = document.getElementById('left-preview');
+    const rightPreview = document.getElementById('right-preview');
+    const toast = document.getElementById('toast');
+
+    // ---------- Persistence ----------
+    function loadPersisted() {
+        try {
+            outputText = localStorage.getItem(STORAGE_KEY_CONTENT) || "";
+        } catch (e) { outputText = ""; }
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_SETTINGS));
+            if (saved) settings = Object.assign(settings, saved);
+        } catch (e) { /* use defaults */ }
+    }
+
+    function savePersisted() {
+        try { localStorage.setItem(STORAGE_KEY_CONTENT, outputText); } catch (e) {}
+    }
+
+    function saveSettings() {
+        try { localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)); } catch (e) {}
+    }
+
+    // ---------- Rendering ----------
+    function renderOutput() {
+        if (outputText === "") {
+            output.innerText = "Start typing...";
+            output.classList.add('placeholder');
+        } else {
+            output.innerText = outputText;
+            output.classList.remove('placeholder');
+        }
+    }
+
+    function flash(ok) {
+        output.classList.remove('flash-ok', 'flash-err');
+        // force reflow so the class can be re-applied if triggered rapidly
+        void output.offsetWidth;
+        output.classList.add(ok ? 'flash-ok' : 'flash-err');
+        setTimeout(() => output.classList.remove(ok ? 'flash-ok' : 'flash-err'), FLASH_DURATION_MS);
+    }
+
+    function showToast(msg) {
+        clearTimeout(toastTimer);
+        toast.textContent = msg;
+        toast.classList.add('show');
+        toastTimer = setTimeout(() => toast.classList.remove('show'), TOAST_DURATION_MS);
+    }
+
+    function formatLabel(result) {
+        if (result in LABELS) return LABELS[result];
+        return result;
+    }
+
+    function updateModifierBanner() {
+        const parts = [];
+        if (modifiers.caps !== "off") parts.push(`CAPS: ${modifiers.caps.toUpperCase()}`);
+        if (parts.length) {
+            modifierBanner.textContent = parts.join("  |  ");
+            modifierBanner.classList.add('show');
+        } else {
+            modifierBanner.classList.remove('show');
+        }
+    }
+
+    function updateStatus() {
+        let previewLabel = "–";
+        if (currentSequence) {
+            const match = alphabet[currentSequence];
+            previewLabel = match ? formatLabel(match) : "…";
+        }
+        debug.innerText = `Seq: ${currentSequence || "–"} | Hand: ${activeHand ? activeHand.toUpperCase() : "–"} | Preview: ${previewLabel}`;
+
+        // per-zone live preview of what continuing on that hand would look like
+        leftPreview.textContent = activeHand === 'left' ? buildPreviewHint('left') : "";
+        rightPreview.textContent = activeHand === 'right' ? buildPreviewHint('right') : "";
+
+        updateModifierBanner();
+    }
+
+    function buildPreviewHint(hand) {
+        if (activeHand !== hand || !currentSequence) return "";
+        const match = alphabet[currentSequence];
+        return match ? `-> ${formatLabel(match)}` : "";
+    }
+
+    // ---------- Undo ----------
+    function pushUndo() {
+        undoStack.push(outputText);
+        if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+    }
+
+    function undo() {
+        if (undoStack.length === 0) {
+            showToast("Nothing to undo");
             return;
         }
+        outputText = undoStack.pop();
+        renderOutput();
+        savePersisted();
+        showToast("Undid last change");
+    }
+
+    // ---------- Modifiers ----------
+    function cycleModifier(name) {
+        const order = ["off", "oneshot", "sticky"];
+        const idx = order.indexOf(modifiers[name]);
+        modifiers[name] = order[(idx + 1) % order.length];
+        updateModifierBanner();
+        showToast(`Caps: ${modifiers[name].toUpperCase()}`);
+    }
+
+    function applyModifiers(baseChar) {
+        let ch = baseChar;
+        if (modifiers.caps !== "off") {
+            ch = ch.toUpperCase();
+            if (modifiers.caps === "oneshot") modifiers.caps = "off";
+        }
+        return ch;
+    }
+
+    // ---------- Core resolution logic ----------
+    function canExtend(seq) {
+        // true if some other key in the map starts with seq (i.e. more gestures could still complete a longer word)
+        return Object.keys(alphabet).some(k => k !== seq && k.startsWith(seq));
+    }
+
+    function processResult(result) {
+        if (result === "SHIFT_CAPS") { cycleModifier("caps"); return; }
+
+        pushUndo();
 
         if (result === "BACKSPACE") {
-            output.innerText = output.innerText.slice(0, -1);
+            outputText = outputText.slice(0, -1);
         } else {
-            // Apply Romanian logic if shift is active
-            if (romanianShift) {
-                const romanianMap = { 'a': 'ă', 'i': 'î', 's': 'ș', 't': 'ț', 'o': 'â' };
-                result = romanianMap[result] || result;
-                romanianShift = false; // Reset after one use
-            }
-            
-            if (output.innerText === "Start typing...") output.innerText = "";
-            output.innerText += result;
+            let ch = result;
+            // A single character with a distinct uppercase form is a letter
+            // (covers a-z as well as ă â î ș ț); punctuation/space/newline
+            // are unaffected since they're identical in both cases.
+            if (ch.length === 1 && ch !== ch.toUpperCase()) ch = applyModifiers(ch);
+            outputText += ch;
         }
-        
-        currentSequence = "";
+
+        renderOutput();
+        savePersisted();
+        flash(true);
+        if (settings.vibrate && navigator.vibrate) navigator.vibrate(8);
     }
 
+    function rejectSequence() {
+        flash(false);
+        if (settings.vibrate && navigator.vibrate) navigator.vibrate([40, 30, 40]);
+        showToast(`Unknown sequence: ${currentSequence}`);
+    }
+
+    function finalizeSequence() {
+        clearTimeout(commitTimer);
+        commitTimer = null;
+        const seq = currentSequence;
+        currentSequence = "";
+        if (seq === "") { updateStatus(); return; }
+
+        const result = alphabet[seq];
+        if (result === undefined) {
+            rejectSequence();
+        } else {
+            processResult(result);
+        }
+        updateStatus();
+    }
+
+    function scheduleAutoCommit() {
+        clearTimeout(commitTimer);
+        // If nothing can extend this sequence further, or we've hit the longest
+        // possible key, resolve immediately instead of waiting.
+        if (currentSequence.length >= MAX_KEY_LENGTH || !canExtend(currentSequence)) {
+            finalizeSequence();
+            return;
+        }
+        commitTimer = setTimeout(finalizeSequence, settings.commitTimeout);
+    }
 
     function handleInput(hand, type) {
-        // HAND-SWITCH LOGIC
-        if (activeHand !== null && activeHand !== hand) {
-            commitLetter();
+        // Switching hands is an explicit "I'm done with this letter" signal.
+        if (activeHand !== null && activeHand !== hand && currentSequence !== "") {
+            finalizeSequence();
         }
-        
+
         activeHand = hand;
         currentSequence += type;
-        
-        debug.innerText = `Sequence: ${currentSequence} | Hand: ${hand.toUpperCase()}`;
-        // Haptic feedback for phone
-        if (navigator.vibrate) navigator.vibrate(type === "T" ? 10 : 30);
+        updateStatus();
+        if (settings.vibrate && navigator.vibrate) navigator.vibrate(type === "T" ? 10 : 30);
+
+        scheduleAutoCommit();
     }
 
-    // --- MOUSE / TOUCH EVENTS ---
+    // ---------- Touch / mouse / pen zones (unified via Pointer Events) ----------
     function setupZone(elementId, handName) {
         const el = document.getElementById(elementId);
-        
-        el.addEventListener('touchstart', (e) => {
+        el.style.touchAction = 'none';
+        let pointerDown = false;
+
+        el.addEventListener('pointerdown', (e) => {
             e.preventDefault();
-            touchStartY = e.touches[0].clientY;
+            pointerDown = true;
+            touchStartY = e.clientY;
             el.classList.add('active');
+            if (el.setPointerCapture) {
+                try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            }
         });
 
-        el.addEventListener('touchend', (e) => {
+        el.addEventListener('pointerup', (e) => {
+            if (!pointerDown) return;
+            pointerDown = false;
             e.preventDefault();
             el.classList.remove('active');
-            let touchEndY = e.changedTouches[0].clientY;
-            let diff = Math.abs(touchEndY - touchStartY);
-            
-            // If moved more than 30px, it's a drag
-            handleInput(handName, diff > 30 ? "D" : "T");
+            let diff = Math.abs(e.clientY - touchStartY);
+            handleInput(handName, diff > settings.dragThreshold ? "D" : "T");
+        });
+
+        // If the pointer leaves the zone or gets cancelled mid-gesture, don't
+        // leave the zone stuck in the "active" visual state.
+        el.addEventListener('pointercancel', () => {
+            pointerDown = false;
+            el.classList.remove('active');
         });
     }
 
     setupZone('left-zone', 'left');
     setupZone('right-zone', 'right');
 
-    // --- KEYBOARD SUPPORT (FOR PC TESTING) ---
+    // ---------- Keyboard support (for PC testing) ----------
     // F=Left Tap, D=Left Drag, J=Right Tap, K=Right Drag
     window.addEventListener('keydown', (e) => {
         if (e.repeat) return;
         const key = e.key.toLowerCase();
+
+        if (document.querySelector('.overlay.show')) {
+            if (key === 'escape') closeAllModals();
+            return;
+        }
+
         if (key === 'f') handleInput('left', 'T');
-        if (key === 'd') handleInput('left', 'D');
-        if (key === 'j') handleInput('right', 'T');
-        if (key === 'k') handleInput('right', 'D');
-        // Space to force commit last letter
-        if (key === ' ') commitLetter();
+        else if (key === 'd') handleInput('left', 'D');
+        else if (key === 'j') handleInput('right', 'T');
+        else if (key === 'k') handleInput('right', 'D');
+        else if (key === ' ') { e.preventDefault(); finalizeSequence(); }
+        else if (key === 'u') undo();
+        else if (key === 'l') openModal('legend-overlay');
+        else if (key === 's') openModal('settings-overlay');
     });
+
+    // ---------- Legend ----------
+    function buildLegend() {
+        const groups = {};
+        for (const [seq, result] of Object.entries(alphabet)) {
+            const level = seq.length;
+            groups[level] = groups[level] || [];
+            groups[level].push([seq, result]);
+        }
+        const levelNames = {
+            1: "Level 1", 2: "Level 2", 3: "Level 3",
+            4: "Level 4", 5: "Level 5 (special)"
+        };
+        const body = document.getElementById('legend-body');
+        body.innerHTML = "";
+        Object.keys(groups).sort((a, b) => a - b).forEach(level => {
+            const group = document.createElement('div');
+            group.className = 'legend-group';
+            const h3 = document.createElement('h3');
+            h3.textContent = levelNames[level] || `Level ${level}`;
+            group.appendChild(h3);
+            groups[level].forEach(([seq, result]) => {
+                const row = document.createElement('div');
+                row.className = 'legend-row';
+                row.innerHTML = `<span>${seq}</span><span>${formatLabel(result)}</span>`;
+                group.appendChild(row);
+            });
+            body.appendChild(group);
+        });
+    }
+
+    // ---------- Modals ----------
+    function openModal(id) {
+        document.getElementById(id).classList.add('show');
+    }
+    function closeAllModals() {
+        document.querySelectorAll('.overlay').forEach(o => o.classList.remove('show'));
+    }
+    document.querySelectorAll('[data-close]').forEach(btn => {
+        btn.addEventListener('click', () => document.getElementById(btn.dataset.close).classList.remove('show'));
+    });
+    document.querySelectorAll('.overlay').forEach(overlay => {
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.classList.remove('show'); });
+    });
+
+    // ---------- Toolbar wiring ----------
+    document.getElementById('btn-legend').addEventListener('click', () => { buildLegend(); openModal('legend-overlay'); });
+    document.getElementById('btn-settings').addEventListener('click', () => openModal('settings-overlay'));
+    document.getElementById('btn-undo').addEventListener('click', undo);
+    document.getElementById('btn-copy').addEventListener('click', () => {
+        if (!outputText) { showToast("Nothing to copy"); return; }
+        navigator.clipboard.writeText(outputText)
+            .then(() => showToast("Copied to clipboard"))
+            .catch(() => showToast("Copy failed"));
+    });
+    document.getElementById('btn-clear').addEventListener('click', () => {
+        if (!outputText) { showToast("Nothing to clear"); return; }
+        openModal('clear-overlay');
+    });
+    document.getElementById('clear-confirm-btn').addEventListener('click', () => {
+        pushUndo();
+        outputText = "";
+        renderOutput();
+        savePersisted();
+        closeAllModals();
+        showToast("Cleared");
+    });
+
+    // ---------- Settings wiring ----------
+    const vibrateEl = document.getElementById('setting-vibrate');
+    const thresholdEl = document.getElementById('setting-threshold');
+    const thresholdVal = document.getElementById('setting-threshold-val');
+    const timeoutEl = document.getElementById('setting-timeout');
+    const timeoutVal = document.getElementById('setting-timeout-val');
+
+    function syncSettingsUI() {
+        vibrateEl.checked = settings.vibrate;
+        thresholdEl.value = settings.dragThreshold;
+        thresholdVal.textContent = settings.dragThreshold;
+        timeoutEl.value = settings.commitTimeout;
+        timeoutVal.textContent = settings.commitTimeout;
+    }
+
+    vibrateEl.addEventListener('change', () => { settings.vibrate = vibrateEl.checked; saveSettings(); });
+    thresholdEl.addEventListener('input', () => {
+        settings.dragThreshold = Number(thresholdEl.value);
+        thresholdVal.textContent = settings.dragThreshold;
+        saveSettings();
+    });
+    timeoutEl.addEventListener('input', () => {
+        settings.commitTimeout = Number(timeoutEl.value);
+        timeoutVal.textContent = settings.commitTimeout;
+        saveSettings();
+    });
+
+    // ---------- Init ----------
+    loadPersisted();
+    renderOutput();
+    syncSettingsUI();
+    updateStatus();
 </script>
 </body>
 </html>
